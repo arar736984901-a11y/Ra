@@ -10,8 +10,8 @@
 <meta name="apple-mobile-web-app-title" content="حركة سماء الغيث">
 <title>نظام الحركة اليومية لمحطة سماء الغيث</title>
 <link rel="manifest" href="manifest.json" id="manifestLink">
-<link rel="apple-touch-icon" href="icon-192.png" id="iconApple">
-<link rel="icon" type="image/png" href="icon-192.png" id="iconFav">
+<link rel="apple-touch-icon" id="iconApple">
+<link rel="icon" id="iconFav">
 <style>
 :root{--g1:#0d4d3d;--g2:#12795d;--g3:#e8f5f0;--gold:#c9a227;--ink:#152420;--red:#b23a3a;--line:#d7e5df;--bg:#f2f7f5}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -89,8 +89,7 @@ table.tbl .act button{border:none;background:none;cursor:pointer;font-size:15px;
  body.printing header.app, body.printing main, body.printing #lockWrap, body.printing #loginWrap{display:none!important}
  body.printing .printArea{display:block!important}
  .printArea{position:static}
- .doc{page-break-after:always;width:186mm;padding:0}
- .doc:last-child{page-break-after:auto}
+ .doc{page-break-after:auto;width:186mm;padding:0}
 }
 .doc{font-family:"Segoe UI",Tahoma,Arial,sans-serif;color:#111}
 .doc .lh{border:1.5px solid #111;padding:5px 8px;display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -305,7 +304,7 @@ function enterApp(){
   document.getElementById("appHeader").classList.remove("hidden");
   document.getElementById("appMain").classList.remove("hidden");
   document.getElementById("whoami").textContent=SESSION.name+(isAdmin()?" (مدير)":"");
-  buildTabs(); showScreen(currentScreen||"dashboard"); registerSW(); ensureManifest();
+  buildTabs(); showScreen(currentScreen||"dashboard",true); registerSW(); ensureManifest();
 }
 
 /* ================= التنقل ================= */
@@ -1143,13 +1142,19 @@ function doImport(){
 </script>
 <script>
 /* ================= الطباعة — مطابقة ترويسة النماذج الرسمية ================= */
+function getCopyTag(fallback){
+  var sel=document.getElementById("copyType");
+  if(sel&&sel.value)return sel.value;
+  return fallback||"أصل";
+}
 function letterhead(docTitle,copyTag){
+  var tag=copyTag||getCopyTag("أصل");
   return '<div class="lh"><div class="en"><b>'+SETTINGS.STATION_EN+'</b><br>Phone: '+SETTINGS.PHONES+'</div><div class="ar">'+SETTINGS.STATION+'<br>'+SETTINGS.ADDR+'</div></div>'+
-  '<div class="title">'+docTitle+(copyTag?'<span class="copyTag">'+esc(copyTag)+'</span>':'')+'</div>';
+  '<div class="title">'+docTitle+'<span class="copyTag">'+esc(tag)+'</span></div>';
 }
 function docFoot(kind){
   var names={receipt:"سند قبض",payment:"سند صرف",sale:"فاتورة مبيعات",daily:"كشف حركة الصندوق اليومية",cust:"كشف حساب عميل",sup:"كشف حساب مورد",exp:"سند مصروف",salesrep:"تقرير المبيعات",exprep:"تقرير المصاريف"};
-  return '<div class="foot"><span>نظام الحركة اليومية لمحطة سماء الغيث — '+(names[kind]||'')+'</span><span style="direction:ltr">Page</span></div>';
+  return '<div class="foot"><span>نظام الحركة اليومية لمحطة سماء الغيث — '+(names[kind]||'')+'</span><span>'+esc(getCopyTag("أصل"))+'</span></div>';
 }
 function linesTable(headers,rows,blank){
   var h='<table class="lines"><tr>'+headers.map(function(x){return '<th>'+x+'</th>'}).join('')+'</tr>';
@@ -1157,32 +1162,50 @@ function linesTable(headers,rows,blank){
   if(blank)for(var i=0;i<blank;i++)h+='<tr>'+headers.map(function(){return '<td>&nbsp;</td>'}).join('')+'</tr>';
   return h+'</table>';
 }
-function printDoc(html){document.getElementById("printArea").innerHTML=html;setTimeout(function(){window.print();},60);}
+function printDoc(html){
+  var area=document.getElementById("printArea");
+  if(!area)return;
+  area.innerHTML='<div style="page-break-inside:avoid;page-break-after:auto">'+html+'</div>';
+  document.body.classList.add("printing");
+  var done=false;
+  function cleanup(){
+    if(done)return;
+    done=true;
+    document.body.classList.remove("printing");
+    window.removeEventListener("afterprint",cleanup);
+  }
+  window.addEventListener("afterprint",cleanup);
+  setTimeout(function(){
+    window.print();
+    setTimeout(cleanup,1200);
+  },80);
+}
 function printVoucher(kind,copyTag){
   var isR=kind==='receipt';
   var d=currentDoc(kind);
   if(!d)return toast("حمّل السند المراد طباعته أولاً",false);
-  var h='<div class="doc">'+letterhead(isR?"سند قبض":"سند صرف",copyTag||v("copyType"))+
+  var tag=copyTag||getCopyTag("أصل");
+  var h='<div class="doc">'+letterhead(isR?"سند قبض":"سند صرف",tag)+
   '<table class="fields"><tr><td>رقم السند: <b>'+esc(d.no)+'</b></td><td>الصندوق: <b>'+esc(d.boxName)+'</b></td><td>التاريخ: <b>'+esc(d.date)+'</b></td></tr>'+
   '<tr><td colspan="3">'+(isR?'يقيد إلى حساب:':'يقيد على حساب:')+' <b>'+esc(accRefName(d.accRef))+'</b></td></tr></table>'+
   linesTable(["رقم الحساب","اسم الحساب","المبلغ","العملة","البيان"],[[
-    esc(d.accRef?d.accRef.split(":")[1].slice(0,6).toUpperCase():"—"),esc(accRefName(d.accRef)),fmt(d.amount),esc(d.currency),esc(d.note)]],3)+
+    esc(d.accRef?d.accRef.split(":")[1].slice(0,6).toUpperCase():"—"),esc(accRefName(d.accRef)),fmt(d.amount),esc(d.currency),esc(d.note)]],2)+
   '<div class="totrow"><div class="t">الإجمالي: <b>'+fmt(d.amount)+'</b></div><div class="t">فقط: '+tafqeet(d.amount)+'</div></div>'+
   '<div class="only">اسم المستخدم: '+esc(d.user||SESSION.name)+'</div>'+
-  '<div class="signs">'+(isR?
-    '<div class="s"><div class="line"></div>توقيع المستلم</div><div class="s"><div class="line"></div>توقيع الصندوق</div>':
-    '<div class="s"><div class="line"></div>توقيع المستلم</div><div class="s"><div class="line"></div>توقيع الصندوق</div>')+
+  '<div class="signs">'+
+    '<div class="s"><div class="line"></div>توقيع المستلم</div><div class="s"><div class="line"></div>توقيع الصندوق</div>'+
   '</div>'+docFoot(kind)+'</div>';
   printDoc(h);
 }
 function printSale(copyTag){
   var d=currentDoc('sales');
   if(!d)return toast("حمّل الفاتورة المراد طباعتها أولاً",false);
-  var h='<div class="doc">'+letterhead("فاتورة مبيعات مياه",copyTag||v("copyType"))+
+  var tag=copyTag||getCopyTag("أصل");
+  var h='<div class="doc">'+letterhead("فاتورة مبيعات مياه",tag)+
   '<table class="fields"><tr><td>رقم الفاتورة: <b>'+esc(d.no)+'</b></td><td>العميل / الحساب: <b>'+esc(d.customerName)+'</b></td><td>نوع البيع: <b>'+esc(d.cash)+'</b></td><td>التاريخ: <b>'+esc(d.date)+'</b></td></tr>'+
   '<tr><td colspan="2">الصندوق: <b>'+esc(d.boxName)+'</b></td><td colspan="2">مورد إنتاج مياه: <b>'+esc(d.supplierName)+'</b></td></tr></table>'+
   linesTable(["رقم الصنف","اسم الصنف","الكمية المباعة","سعر الوحدة","الإجمالي"],[[
-    esc(d.itemCode),esc(d.itemName),fmt(d.qty),fmt(d.price),fmt(d.total)]],3)+
+    esc(d.itemCode),esc(d.itemName),fmt(d.qty),fmt(d.price),fmt(d.total)]],2)+
   '<div class="totrow"><div class="t">الكمية الخارجة من مورد إنتاج المياه: <b>'+fmt(d.qty)+'</b></div><div class="t">إجمالي الفاتورة: <b>'+fmt(d.total)+'</b></div><div class="t">فقط: '+tafqeet(d.total)+'</div></div>'+
   '<div class="only">اسم المستخدم: '+esc(d.user||SESSION.name)+'</div>'+
   '<div class="signs"><div class="s"><div class="line"></div>توقيع المستلم</div><div class="s"><div class="line"></div>توقيع الصندوق</div></div>'+
@@ -1192,49 +1215,50 @@ function printSale(copyTag){
 function printDailyCash(){
   var date=v("r_date"),boxId=v("r_box");
   if(!boxId)return toast("اختر الصندوق أولاً",false);
+  var tag=getCopyTag("أصل");
   var rows=dailyMovements(date,boxId);
   var open=dayOpening(boxId,date),sIn=0,sOut=0;
   rows.forEach(function(r){sIn+=r.inAmt;sOut+=r.outAmt});
   var box=boxById(boxId);
-  var h='<div class="doc">'+letterhead("حركة الصندوق اليومية")+
+  var h='<div class="doc">'+letterhead("حركة الصندوق اليومية",tag)+
   '<table class="fields"><tr><td>التاريخ: <b>'+esc(date)+'</b></td><td>الصندوق: <b>'+esc(box?box.name:"")+'</b></td></tr></table>'+
   '<table class="fields"><tr><td>رصيد افتتاحي: <b>'+fmt(open)+'</b></td><td>المبيعات: <b>'+fmt(rows.filter(function(r){return r.type.indexOf('مبيعات')>=0}).reduce(function(a,r){return a+r.inAmt},0))+'</b></td><td>القبض: <b>'+fmt(rows.filter(function(r){return r.type==='سند قبض'}).reduce(function(a,r){return a+r.inAmt},0))+'</b></td><td>الصرف والمصاريف: <b>'+fmt(sOut)+'</b></td><td>الباقي في الصندوق: <b>'+fmt(open+sIn-sOut)+'</b></td></tr></table>'+
   linesTable(["التاريخ","نوع الحركة","رقم المستند","البيان","وارد (+)","صادر (-)"],
-    rows.map(function(r){return [esc(r.date),esc(r.type),esc(r.ref),esc(r.note),(r.inAmt?fmt(r.inAmt):'—'),(r.outAmt?fmt(r.outAmt):'—')]}),4)+
+    rows.map(function(r){return [esc(r.date),esc(r.type),esc(r.ref),esc(r.note),(r.inAmt?fmt(r.inAmt):'—'),(r.outAmt?fmt(r.outAmt):'—')]}),2)+
   '<div class="totrow"><div class="t">إجمالي الوارد: <b>'+fmt(sIn)+'</b></div><div class="t">إجمالي الصادر: <b>'+fmt(sOut)+'</b></div><div class="t">المتبقي: <b>'+fmt(open+sIn-sOut)+'</b></div></div>'+
   '<div class="signs"><div class="s"><div class="line"></div>توقيع أمين الصندوق</div><div class="s"><div class="line"></div>توقيع المحاسب</div><div class="s"><div class="line"></div>توقيع المدير العام</div></div>'+
   docFoot('daily')+'</div>';
   printDoc(h);
 }
 function printCustomerStmt(id){
-  var c=custById(id),rows=custStmtRows(id,v("st_from"),v("st_to"));
-  var h='<div class="doc">'+letterhead("كشف حساب عميل")+
+  var c=custById(id),rows=custStmtRows(id,v("st_from"),v("st_to")),tag=getCopyTag("أصل");
+  var h='<div class="doc">'+letterhead("كشف حساب عميل",tag)+
   '<table class="fields"><tr><td>العميل: <b>'+esc(c.name)+'</b></td><td>الهاتف: <b>'+esc(c.phone||'—')+'</b></td><td>التاريخ: <b>'+todayStr()+'</b></td></tr></table>'+
   linesTable(["التاريخ","البيان","مدين (عليه)","دائن (له)","الرصيد"],
-    rows.map(function(r){return [esc(r.date),esc(r.desc),(r.d?fmt(r.d):'—'),(r.c?fmt(r.c):'—'),fmt(r.bal)]}),4)+
+    rows.map(function(r){return [esc(r.date),esc(r.desc),(r.d?fmt(r.d):'—'),(r.c?fmt(r.c):'—'),fmt(r.bal)]}),2)+
   '<div class="totrow"><div class="t">الرصيد النهائي: <b>'+fmt(rows.length?rows[rows.length-1].bal:0)+'</b></div></div>'+
   '<div class="signs"><div class="s"><div class="line"></div>توقيع المحاسب</div><div class="s"><div class="line"></div>توقيع العميل</div></div>'+
   docFoot('cust')+'</div>';
   printDoc(h);
 }
 function printSupplierStmt(id){
-  var s=supById(id),rows=supStmtRows(id,v("st_from"),v("st_to"));
-  var h='<div class="doc">'+letterhead("كشف حساب مورد")+
+  var s=supById(id),rows=supStmtRows(id,v("st_from"),v("st_to")),tag=getCopyTag("أصل");
+  var h='<div class="doc">'+letterhead("كشف حساب مورد",tag)+
   '<table class="fields"><tr><td>المورد: <b>'+esc(s.name)+'</b></td><td>الهاتف: <b>'+esc(s.phone||'—')+'</b></td><td>التاريخ: <b>'+todayStr()+'</b></td></tr></table>'+
   linesTable(["التاريخ","البيان","مدين","دائن","الرصيد"],
-    rows.map(function(r){return [esc(r.date),esc(r.desc),(r.d?fmt(r.d):'—'),(r.c?fmt(r.c):'—'),fmt(r.bal)]}),4)+
+    rows.map(function(r){return [esc(r.date),esc(r.desc),(r.d?fmt(r.d):'—'),(r.c?fmt(r.c):'—'),fmt(r.bal)]}),2)+
   '<div class="totrow"><div class="t">الرصيد النهائي: <b>'+fmt(rows.length?rows[rows.length-1].bal:0)+'</b></div></div>'+
   '<div class="signs"><div class="s"><div class="line"></div>توقيع المحاسب</div><div class="s"><div class="line"></div>توقيع المورد</div></div>'+
   docFoot('sup')+'</div>';
   printDoc(h);
 }
 function printSalesReport(){
-  var f=v("rs_from"),t=v("rs_to"),sum=0,sumQ=0;
+  var f=v("rs_from"),t=v("rs_to"),sum=0,sumQ=0,tag=getCopyTag("أصل");
   var l=DB.sales.filter(function(s){return inRange(s.date,f,t)});
   l.sort(function(a,b){return a.date.localeCompare(b.date)});
   if(!l.length)return toast("لا توجد مبيعات في الفترة",false);
   l.forEach(function(s){sum+=s.total;sumQ+=s.qty});
-  var h='<div class="doc">'+letterhead("تقرير المبيعات")+
+  var h='<div class="doc">'+letterhead("تقرير المبيعات",tag)+
   '<table class="fields"><tr><td>من: <b>'+esc(f||'—')+'</b></td><td>إلى: <b>'+esc(t||'—')+'</b></td><td>تاريخ الطباعة: <b>'+todayStr()+'</b></td></tr></table>'+
   linesTable(["الرقم","التاريخ","العميل","النوع","الصنف","الكمية","الإجمالي"],
     l.map(function(s){return [esc(s.no),esc(s.date),esc(s.customerName),esc(s.cash),esc(s.itemName),fmt(s.qty),fmt(s.total)]}))+
@@ -1244,12 +1268,12 @@ function printSalesReport(){
   printDoc(h);
 }
 function printExpensesReport(){
-  var f=v("rx_from"),t=v("rx_to"),sum=0;
+  var f=v("rx_from"),t=v("rx_to"),sum=0,tag=getCopyTag("أصل");
   var l=DB.expenses.filter(function(x){return inRange(x.date,f,t)});
   l.sort(function(a,b){return a.date.localeCompare(b.date)});
   if(!l.length)return toast("لا توجد مصاريف في الفترة",false);
   l.forEach(function(x){sum+=x.amount});
-  var h='<div class="doc">'+letterhead("تقرير المصاريف")+
+  var h='<div class="doc">'+letterhead("تقرير المصاريف",tag)+
   '<table class="fields"><tr><td>من: <b>'+esc(f||'—')+'</b></td><td>إلى: <b>'+esc(t||'—')+'</b></td><td>تاريخ الطباعة: <b>'+todayStr()+'</b></td></tr></table>'+
   linesTable(["الرقم","التاريخ","الحساب","البيان","المبلغ"],
     l.map(function(x){return [esc(x.no),esc(x.date),esc(accRefName(x.accRef)),esc(x.note),fmt(x.amount)]}))+
@@ -1261,9 +1285,10 @@ function printExpensesReport(){
 function printExpense(copyTag){
   var d=currentDoc('expenses');
   if(!d)return toast("حمّل المستند أولاً",false);
-  var h='<div class="doc">'+letterhead("سند مصروف",copyTag||"أصل")+
+  var tag=copyTag||getCopyTag("أصل");
+  var h='<div class="doc">'+letterhead("سند مصروف",tag)+
   '<table class="fields"><tr><td>رقم المستند: <b>'+esc(d.no)+'</b></td><td>الصندوق: <b>'+esc(d.boxName)+'</b></td><td>التاريخ: <b>'+esc(d.date)+'</b></td></tr></table>'+
-  linesTable(["اسم الحساب","المبلغ","العملة","البيان"],[[esc(accRefName(d.accRef)),fmt(d.amount),esc(d.currency),esc(d.note)]],3)+
+  linesTable(["اسم الحساب","المبلغ","العملة","البيان"],[[esc(accRefName(d.accRef)),fmt(d.amount),esc(d.currency),esc(d.note)]],2)+
   '<div class="totrow"><div class="t">الإجمالي: <b>'+fmt(d.amount)+'</b></div><div class="t">فقط: '+tafqeet(d.amount)+'</div></div>'+
   '<div class="signs"><div class="s"><div class="line"></div>توقيع المستلم</div><div class="s"><div class="line"></div>توقيع الصندوق</div></div>'+
   docFoot('exp')+'</div>';
@@ -1278,30 +1303,57 @@ function printCurrent(kind){
   return printVoucher(kind);
 }
 
-/* ================= التثبيت والـ Manifest ================= */
+/* ================= الأيقونات والـ Manifest ================= */
+function makeIcon(size){
+  var c=document.createElement("canvas");c.width=c.height=size;
+  var x=c.getContext("2d");
+  var g=x.createLinearGradient(0,0,size,size);g.addColorStop(0,"#0d4d3d");g.addColorStop(1,"#1a8f6e");
+  x.fillStyle=g;x.fillRect(0,0,size,size);
+  x.fillStyle="rgba(255,255,255,.10)";
+  x.beginPath();x.arc(size*.5,size*.42,size*.30,0,7);x.fill();
+  x.fillStyle="#fff";
+  x.beginPath();
+  x.moveTo(size*.5,size*.16);
+  x.bezierCurveTo(size*.74,size*.48,size*.72,size*.66,size*.5,size*.78);
+  x.bezierCurveTo(size*.28,size*.66,size*.26,size*.48,size*.5,size*.16);
+  x.fill();
+  x.fillStyle="#0d4d3d";
+  x.font="bold "+Math.round(size*.26)+"px Tahoma,Arial";
+  x.textAlign="center";x.textBaseline="middle";
+  x.fillText("غ",size*.5,size*.50);
+  return c.toDataURL("image/png");
+}
 var _deferredPrompt=null;
 function ensureManifest(){
   try{
-    var i192="icon-192.png";
+    var i192=makeIcon(192),i512=makeIcon(512);
     var fav=document.getElementById("iconFav");if(fav)fav.href=i192;
     var ap=document.getElementById("iconApple");if(ap)ap.href=i192;
+    var man={
+      name:"نظام الحركة اليومية لمحطة سماء الغيث",
+      short_name:"حركة سماء الغيث",
+      description:"نظام محاسبي وحركة يومية لمحطة سماء الغيث للمياه الصحيه — يعمل بدون إنترنت",
+      lang:"ar",dir:"rtl",
+      start_url:".",scope:".",
+      display:"standalone",orientation:"any",
+      background_color:"#0d4d3d",theme_color:"#0d4d3d",
+      icons:[
+        {src:i192,sizes:"192x192",type:"image/png",purpose:"any maskable"},
+        {src:i512,sizes:"512x512",type:"image/png",purpose:"any maskable"}
+      ]
+    };
     var mLink=document.getElementById("manifestLink");
-    if(mLink&&!mLink.getAttribute("href"))mLink.setAttribute("href","manifest.json");
-    if(location.protocol==="http:"||location.protocol==="https:"){
-      fetch("./manifest.json",{cache:"no-store"}).then(function(res){
-        if(res&&res.ok&&mLink)mLink.href="./manifest.json";
-      }).catch(function(){});
+    if(mLink&&location.protocol==="file:"){
+      mLink.href="data:application/manifest+json;charset=utf-8,"+encodeURIComponent(JSON.stringify(man));
+    }else if(mLink){
+      mLink.href="./manifest.json";
     }
   }catch(e){}
 }
 function registerSW(){
   if(!("serviceWorker" in navigator))return;
-  if(location.protocol!=="http:"&&location.protocol!=="https:")return;
-  try{
-    navigator.serviceWorker.register("./sw.js",{scope:"./"}).then(function(reg){
-      if(reg&&reg.update)reg.update().catch(function(){});
-    }).catch(function(){});
-  }catch(e){}
+  if(location.protocol==="file:")return;
+  try{navigator.serviceWorker.register("./sw.js").catch(function(){});}catch(e){}
 }
 window.addEventListener("beforeinstallprompt",function(e){
   e.preventDefault();_deferredPrompt=e;
